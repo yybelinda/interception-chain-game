@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Interception Chain — UAV swarm raid vs. point defense</title>
+<style>
+  :root {
+    --bg: #0d1420; --panel: #131c2c; --panel2: #182338; --line: #24324a;
+    --text: #dbe4f0; --dim: #7d8ba3; --accent: #4dd0e1; --red: #ef5350;
+    --ok: #66bb6a; --warn: #ffb74d; --gold: #ffd54f;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font: 14px/1.45 ui-sans-serif, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; min-width: 1180px; }
+  header { padding: 10px 18px 8px; border-bottom: 1px solid var(--line); display: flex; align-items: baseline; gap: 14px; }
+  header h1 { font-size: 19px; letter-spacing: 2px; font-weight: 700; }
+  header h1 b { color: var(--accent); }
+  header .sub { color: var(--dim); font-size: 12.5px; }
+  header .right { margin-left: auto; color: var(--dim); font-size: 12px; }
+  header .right a { color: var(--accent); text-decoration: none; }
+
+  .wrap { display: flex; gap: 12px; padding: 12px 18px; align-items: stretch; }
+
+  /* ---- left control column ---- */
+  .col-ctl { width: 252px; flex: none; display: flex; flex-direction: column; gap: 10px; }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .box h3 { font-size: 11px; letter-spacing: 1.5px; color: var(--dim); text-transform: uppercase; margin-bottom: 8px; }
+  .row { display: flex; align-items: center; gap: 6px; margin: 5px 0; }
+  .row label { width: 74px; color: var(--dim); font-size: 12px; flex: none; }
+  .seg { display: flex; flex: 1; gap: 4px; }
+  .seg button { flex: 1; background: var(--panel2); border: 1px solid var(--line); color: var(--text);
+    border-radius: 5px; padding: 4px 0; cursor: pointer; font-size: 12.5px; }
+  .seg button:hover { border-color: var(--accent); }
+  .seg button.on { background: #1d3a52; border-color: var(--accent); color: var(--accent); font-weight: 700; }
+  .radio { display: flex; flex-direction: column; gap: 4px; }
+  .radio label { display: flex; gap: 7px; align-items: center; font-size: 12.5px; padding: 3px 4px; border-radius: 4px; cursor: pointer; }
+  .radio label:hover { background: var(--panel2); }
+  .radio input { accent-color: var(--accent); }
+  .radio .hint { color: var(--dim); font-size: 11px; }
+  input[type=range] { flex: 1; accent-color: var(--accent); }
+  .val { width: 38px; text-align: right; font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--accent); }
+  .btn { width: 100%; padding: 9px 0; border-radius: 6px; border: none; cursor: pointer; font-size: 13.5px; font-weight: 700; letter-spacing: .5px; }
+  .btn.launch { background: #7f1d24; color: #ffd7d5; }
+  .btn.launch:hover { background: #9b2530; }
+  .btn.batch { background: #1d3a52; color: var(--accent); }
+  .btn.batch:hover { background: #25496a; }
+  .btn.ghost { background: var(--panel2); color: var(--dim); border: 1px solid var(--line); font-weight: 400; }
+  .btn.ghost:hover { color: var(--text); }
+  .note { color: var(--dim); font-size: 11px; margin-top: 6px; }
+
+  /* ---- center battlefield ---- */
+  .col-map { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .mapbox { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px; position: relative; }
+  canvas#map { display: block; width: 100%; border-radius: 5px; cursor: crosshair; }
+  .map-top { display: flex; align-items: center; gap: 10px; padding: 0 4px 7px; }
+  .map-top .t { font-size: 12px; color: var(--dim); }
+  .map-top .t b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .speedseg { margin-left: auto; }
+  .speedseg button { background: var(--panel2); color: var(--dim); border: 1px solid var(--line); border-radius: 4px;
+    padding: 2px 9px; cursor: pointer; font-size: 12px; margin-left: 3px; }
+  .speedseg button.on { color: var(--accent); border-color: var(--accent); }
+  #tip { position: absolute; pointer-events: none; background: #0a0f18ee; border: 1px solid var(--line); border-radius: 5px;
+    padding: 5px 8px; font-size: 11.5px; display: none; white-space: nowrap; z-index: 5; }
+  #tip b { color: var(--accent); }
+  .log { background: #0a0f18; border: 1px solid var(--line); border-radius: 6px; padding: 7px 11px; font: 11.5px/1.6 ui-monospace, Menlo, Consolas, monospace;
+    color: var(--dim); height: 96px; overflow: hidden; }
+  .log .e { white-space: nowrap; }
+  .log .k { color: var(--gold); } .log .r { color: var(--red); } .log .g { color: var(--ok); } .log .a { color: var(--accent); }
+
+  /* ---- right status column ---- */
+  .col-hud { width: 240px; flex: none; display: flex; flex-direction: column; gap: 10px; }
+  .asset .bar { height: 14px; background: #0a0f18; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+  .asset .bar i { display: block; height: 100%; background: linear-gradient(90deg, #2e7d32, #66bb6a); transition: width .3s; }
+  .asset .bar i.low { background: linear-gradient(90deg, #b71c1c, #ef5350); }
+  .asset .num { font-size: 12px; color: var(--dim); margin-top: 3px; display: flex; justify-content: space-between; }
+  .chrow { display: flex; gap: 5px; margin-top: 7px; }
+  .ch { width: 22px; height: 22px; border-radius: 3px; background: #0a0f18; border: 1px solid var(--line); position: relative; overflow: hidden; }
+  .ch i { position: absolute; left: 0; bottom: 0; width: 100%; background: #33415a; }
+  .ch.ready { border-color: var(--ok); box-shadow: inset 0 0 5px #2e7d3255; }
+  .slot { width: 10px; height: 10px; border-radius: 50%; background: #0a0f18; border: 1px solid var(--line); }
+  .slot.used { background: #8a4a3a; border-color: #c06a4a; }
+  .statgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 10px; font-size: 12.5px; }
+  .statgrid .k { color: var(--dim); } .statgrid .v { text-align: right; font-variant-numeric: tabular-nums; }
+  .big { font-size: 21px; font-weight: 700; color: var(--gold); font-variant-numeric: tabular-nums; }
+  .ci { font-size: 11px; color: var(--dim); }
+  #batchBody { font-size: 12px; }
+  #batchBody .r { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px dashed var(--line); }
+  #batchBody .pap { color: var(--dim); font-size: 11px; }
+  #batchBody .okmatch { color: var(--ok); }
+  #prog { height: 4px; background: #0a0f18; border-radius: 2px; margin-top: 6px; overflow: hidden; display: none; }
+  #prog i { display: block; height: 100%; width: 0; background: var(--accent); }
+
+  /* ---- overlays ---- */
+  .overlay { position: absolute; inset: 0; background: #0d1420e8; border-radius: 8px; display: flex;
+    align-items: center; justify-content: center; z-index: 10; }
+  .overlay .card { max-width: 560px; padding: 26px 30px; }
+  .overlay h2 { font-size: 20px; margin-bottom: 10px; letter-spacing: 1px; }
+  .overlay h2 b { color: var(--accent); }
+  .overlay p { color: var(--dim); font-size: 13px; margin: 8px 0; }
+  .overlay p b { color: var(--text); }
+  .overlay .chain { display: flex; gap: 4px; margin: 14px 0; flex-wrap: wrap; }
+  .overlay .chain span { border: 1px solid var(--line); background: var(--panel2); border-radius: 4px; padding: 3px 8px; font-size: 11.5px; color: var(--text); }
+  .overlay .chain b { color: var(--accent); }
+  .overlay .btn { margin-top: 14px; }
+  .hidden { display: none !important; }
+  .legend { position: absolute; left: 16px; bottom: 12px; font-size: 11px; color: var(--dim); pointer-events: none; }
+  .legend span { margin-right: 10px; }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 3px; vertical-align: -1px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>INTERCEPTION <b>CHAIN</b></h1>
+  <div class="sub">UAV swarm raid vs. point defense — a playable research model</div>
+  <div class="right">every number computed live from the published stage models · <a href="#" id="preprintLink">preprint</a></div>
+</header>
+
+<div class="wrap">
+  <!-- ============ LEFT: controls ============ -->
+  <div class="col-ctl">
+    <div class="box">
+      <h3>Defense unit</h3>
+      <div class="row"><label>Resources</label>
+        <div class="seg" id="segCh"><button>1</button><button>2</button><button class="on">4</button><button>8</button></div></div>
+      <div class="row"><label>Interceptors</label>
+        <div class="seg" id="segSt"><button>12</button><button class="on">24</button><button>36</button><button>48</button></div></div>
+      <div class="row"><label>Reload</label>
+        <input type="range" id="rngReload" min="8" max="24" step="1" value="15"><div class="val" id="valReload">15 s</div></div>
+    </div>
+    <div class="box">
+      <h3>Allocation policy</h3>
+      <div class="radio" id="allocRadio">
+        <label><input type="radio" name="alloc" value="manual" checked>
+          <span>Manual command <span class="hint">— you pick the shots</span></span></label>
+        <label><input type="radio" name="alloc" value="unconstrained">
+          <span>Auto · unconstrained <span class="hint">— fire at anything tracked</span></span></label>
+        <label><input type="radio" name="alloc" value="gated">
+          <span>Auto · range-gated <span class="hint">— only P<sub>k</sub> ≥ 0.5</span></span></label>
+      </div>
+    </div>
+    <div class="box">
+      <h3>Raid</h3>
+      <div class="seg" id="segRaid" style="margin-bottom:6px">
+        <button>Single</button><button>TB2</button><button class="on">Saturation ×10</button><button>Coordinated ×10</button>
+      </div>
+      <div class="row" id="commRow"><label>Comm C</label>
+        <input type="range" id="rngComm" min="0" max="100" step="5" value="100"><div class="val" id="valComm">100%</div></div>
+      <div class="note">Coordinated raid: 2 scouts + 2 decoys + 5 attack + 1 jammer. C is the attackers' internal communication reliability.</div>
+    </div>
+    <div class="box">
+      <button class="btn launch" id="btnLaunch">▸ LAUNCH RAID</button>
+      <div style="height:6px"></div>
+      <button class="btn batch" id="btnBatch">RUN 200× EXPERIMENT</button>
+      <div style="height:6px"></div>
+      <button class="btn ghost" id="btnReset">reset statistics</button>
+      <div class="note">Batch mode replays the current setup 200× headless and reports the mean interception rate with a 95% CI, next to the number published in the paper (when the configuration matches one of its experiment cells).</div>
+    </div>
+  </div>
+
+  <!-- ============ CENTER: battlefield ============ -->
+  <div class="col-map">
+    <div class="mapbox">
+      <div class="map-top">
+        <div class="t">raid <b id="raidNo">–</b></div>
+        <div class="t">T+<b id="clock">0</b> s</div>
+        <div class="t">stock <b id="stockNow">24</b></div>
+        <div class="t" id="modeTag">manual command — click a tracked target to fire</div>
+        <div class="speedseg" id="speedSeg">
+          <button data-s="0">⏸</button><button data-s="1">1×</button><button data-s="2" class="on">2×</button><button data-s="4">4×</button><button data-s="8">8×</button>
+        </div>
+      </div>
+      <canvas id="map"></canvas>
+      <div id="tip"></div>
+      <div class="legend">
+        <span><i style="background:#4dd0e1"></i>scout</span><span><i style="background:#ffb74d"></i>decoy</span>
+        <span><i style="background:#ef5350"></i>attack</span><span><i style="background:#ba68c8"></i>jammer</span>
+        <span>faint = not detected · ring = tracked</span>
+      </div>
+      <div class="overlay" id="intro">
+        <div class="card">
+          <h2>INTERCEPTION <b>CHAIN</b></h2>
+          <p>You command a point-defense battery. Raids of low-cost UAVs are coming for the asset on the right.</p>
+          <p>Every engagement has to walk the classic chain, one stage at a time:</p>
+          <div class="chain">
+            <span><b>F</b>ind — the radar must detect</span>
+            <span><b>F</b>ix — position solved</span>
+            <span><b>T</b>rack — held for 2 s</span>
+            <span><b>T</b>arget — you designate</span>
+            <span><b>E</b>ngage — one interceptor, one roll vs. P<sub>k</sub>(R)</span>
+            <span><b>A</b>ssess — kill confirmed or wasted shot</span>
+          </div>
+          <p>Shooting at long range is tempting and bad: P<sub>k</sub> falls off fast outside ~14 km, and every channel sits out a full reload after each shot. Discover the gating discipline on your own — or check what 200 replays say about it.</p>
+          <p><b>Watch the decoys.</b> In coordinated raids they soak up your channels while the real attack group detours around your envelope.</p>
+          <button class="btn launch" id="btnStart">▸ sound the alarm</button>
+        </div>
+      </div>
+      <div class="overlay hidden" id="gameover">
+        <div class="card">
+          <h2>ASSET <b>LOST</b></h2>
+          <p id="goStats"></p>
+          <p>The battery is out of the fight. Reset statistics and try a different loadout.</p>
+          <button class="btn launch" id="btnGoReset">▸ run it back</button>
+        </div>
+      </div>
+    </div>
+    <div class="log" id="log"></div>
+  </div>
+
+  <!-- ============ RIGHT: status ============ -->
+  <div class="col-hud">
+    <div class="box asset">
+      <h3>Asset integrity</h3>
+      <div class="bar"><i id="assetBar" style="width:100%"></i></div>
+      <div class="num"><span>hits taken</span><span id="assetHits">0</span></div>
+    </div>
+    <div class="box">
+      <h3>Channels</h3>
+      <div class="chrow" id="chRow"></div>
+      <div class="note" id="chNote">4 interception resources · 15 s reload each</div>
+    </div>
+    <div class="box">
+      <h3>This raid</h3>
+      <div class="statgrid">
+        <span class="k">airborne</span><span class="v" id="rAir">0</span>
+        <span class="k">intercepted</span><span class="v" id="rKill">0</span>
+        <span class="k">through</span><span class="v" id="rLeak">0</span>
+        <span class="k">shots / misses</span><span class="v" id="rShots">0 / 0</span>
+      </div>
+    </div>
+    <div class="box">
+      <h3>Campaign</h3>
+      <div class="statgrid">
+        <span class="k">raids</span><span class="v" id="cRaids">0</span>
+        <span class="k">intercepted</span><span class="v" id="cKills">0</span>
+        <span class="k">launched</span><span class="v" id="cLaunched">0</span>
+        <span class="k">leakers</span><span class="v" id="cLeaks">0</span>
+      </div>
+      <div style="text-align:center;margin-top:8px">
+        <div class="big" id="cRate">–</div>
+        <div class="ci">interception rate, all raids</div>
+      </div>
+    </div>
+    <div class="box">
+      <h3>Experiment ×200</h3>
+      <div id="batchBody"><div class="pap">no batch run yet — configure, then hit RUN 200× EXPERIMENT</div></div>
+      <div id="prog"><i></i></div>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ================================================================
+   Interception Chain — stage models ported one-to-one from the paper:
+   radar equation + Swerling-I detection (50-pulse, non-coherent),
+   Gaussian-attenuated kill probability, per-channel reload,
+   role-based swarm with threat sharing and probabilistic comms.
+   All distances km unless noted. Ticks are 2 s, window 600 s.
+   ================================================================ */
+
+const PH = {
+  R_MAX: 33.05,        // baseline detection range at RCS 0.01 m^2
+  RCS0: 0.01,
+  SNR_MIN_DB: 13.2,
+  N_PULSES: 50,
+  H0: 1.0,             // clutter reference altitude (km)
+  PK_MAX: 0.85,
+  W_MIN: 2, W_MAX: 20, // weapon envelope (km)
+  ALPHA: 2.0,
+  TRACK_TIME: 2,       // s of tracking before engageable (swarm engine)
+  TRACK_TIME_V2: 5,     // single-ship engine uses a 5 s track window
+  MAX_ENGAGE_V2: 4,     // ...and at most 4 engagements per battery
+  DT: 2, T_END: 600,
+  SAM: [25, -5],
+  ASSET: [50, 0],
+  MAIN_WP: [[0,0],[10,5],[25,8],[40,5],[50,0]],
+  DETOUR_WP: [[0,0],[8,12],[25,18],[42,12],[50,0]],
+  JAM_DB: 15, JAM_KM: 15,
+};
+const SNRMIN_EFF = Math.pow(10, PH.SNR_MIN_DB/10) / Math.sqrt(PH.N_PULSES);
+
+// ---- stage probabilities (paper eqs. 2-4) ----
+function pdAt(distKm, RmaxEff, altKm) {         // Swerling I detection
+  if (distKm < 1e-6) return 1;
+  const snr = SNRMIN_EFF * Math.pow(RmaxEff / distKm, 4);
+  let pd = Math.exp(-SNRMIN_EFF / (1 + snr));
+  pd *= (1 - Math.exp(-altKm / PH.H0));         // ground-clutter masking
+  return pd;
+}
+function rmaxEff(rcs, extraNoiseDb) {            // range scaling, 4th root in RCS
+  let r = PH.R_MAX * Math.pow(rcs / PH.RCS0, 0.25);
+  if (extraNoiseDb > 0) r /= Math.pow(Math.pow(10, extraNoiseDb/10), 0.25);
+  return r;
+}
+function pkAt(distKm, altKm) {                   // Gaussian attenuation + low-alt penalty
+  if (distKm < PH.W_MIN || distKm > PH.W_MAX) return 0;
+  const Ropt = (PH.W_MIN + PH.W_MAX) / 2;
+  let pk = PH.PK_MAX * Math.exp(-PH.ALPHA * Math.pow((distKm - Ropt)/Ropt, 2));
+  if (altKm < 1.0) pk *= (0.5 + 0.5 * altKm);
+  return pk;
+}
+const dist = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1]);
+
+// ---- one raid -------------------------------------------------
+function makeAgent(kind, delay, id) {
+  // kind: scout | decoy | attack | jammer | tb2 | single(=attack)
+  const base = {
+    scout:   {role:'scout',  rcs:0.005, alt:0.5, spd:185, wp:PH.MAIN_WP},
+    decoy:   {role:'decoy',  rcs:0.05,  alt:2.0, spd:185, wp:PH.MAIN_WP},
+    attack:  {role:'attack', rcs:0.005, alt:0.5, spd:185, wp:PH.MAIN_WP},   // straight-in
+    shahed:  {role:'attack', rcs:0.005, alt:0.5, spd:185, wp:PH.MAIN_WP, v2:true, ev:0.1},
+    attackC: {role:'attack', rcs:0.005, alt:0.5, spd:185, wp:PH.DETOUR_WP}, // coordinated: detour base route
+    jammer:  {role:'jammer', rcs:0.005, alt:0.5, spd:185, wp:PH.DETOUR_WP},
+    tb2:     {role:'attack', rcs:0.05,  alt:3.0, spd:130, wp:PH.MAIN_WP, v2:true, ev:0.4},
+  }[kind];
+  return {
+    id, role: base.role, rcs: base.rcs, alt: base.alt, kind, v2: !!base.v2, evadeProb: base.ev || 0,
+    spdKmh: base.spd, wp: base.wp.map(w => w.slice()),
+    pos: [base.wp[0][0], base.wp[0][1]], wpi: 1,
+    delay, alive: true, detected: false, detThreats: [],
+    known: null, detouring: false, trackStart: null, path: [base.wp[0].slice()],
+  };
+}
+function buildRaid(preset, commC) {
+  let ags = [];
+  if (preset === 0) ags = [makeAgent('shahed', 0)];
+  else if (preset === 1) ags = [makeAgent('tb2', 0)];
+  else if (preset === 2) for (let i = 0; i < 10; i++) ags.push(makeAgent('attack', i*2));
+  else {
+    for (let i = 0; i < 2; i++) ags.push(makeAgent('scout',  i*3));        // 0, 3
+    for (let i = 0; i < 2; i++) ags.push(makeAgent('decoy',  5 + i*3));    // 5, 8
+    for (let i = 0; i < 5; i++) ags.push(makeAgent('attackC', 20 + i*3));  // 20..32
+    ags.push(makeAgent('jammer', 20));
+  }
+  ags.forEach((a, i) => a.id = i);
+  return ags;
+}
+
+/* The engine: pure function of state, one tick = 2 s. The same code
+   runs the live raid and the headless 200× batch. */
+function newDefense(cfg) {
+  // Single-ship presets run the legacy setup from the paper: one battery-wide
+  // reload clock and at most four engagements per raid (not per channel).
+  const v2 = (cfg.preset === 0 || cfg.preset === 1);
+  return { ch: cfg.ch, stock: cfg.stock, reload: cfg.reload,
+    lastFire: new Array(cfg.ch).fill(-1e9), kills: 0, shots: 0, misses: 0,
+    v2, bat: -1e9, cap: v2 ? PH.MAX_ENGAGE_V2 : Infinity };
+}
+function chFree(d, t) {
+  for (let i = 0; i < d.ch; i++) if (t - d.lastFire[i] >= d.reload) return i;
+  return -1;
+}
+function updateAgent(a, dt, known) {
+  // Role behavior is a heading bias over the agent's fixed base route:
+  // scouts shy away from a known threat (they must survive to report it),
+  // decoys lean into it (soak up interceptors), attack/jammer ease away.
+  if (a.delay > 0) { a.delay -= dt; return; }
+  while (a.wpi < a.wp.length - 1 && dist(a.pos, a.wp[a.wpi]) <= 0.5) a.wpi++;
+  const tgt = a.wp[a.wpi];
+  let hx = tgt[0] - a.pos[0], hy = tgt[1] - a.pos[1];
+  const dl = Math.hypot(hx, hy) || 1; hx /= dl; hy /= dl;
+  if (a.v2) {
+    // legacy single-ship behavior: random lateral jitter when threatened
+    const step = a.spdKmh / 3600 * dt;
+    if (a.pd > 0 && Math.random() < a.evadeProb) {
+      const m = (Math.random()*2 - 1) * 0.3 * Math.min(a.pd, 1);
+      a.pos[0] += (hx - hy*m) * step; a.pos[1] += (hy + hx*m) * step;
+    } else { a.pos[0] += hx*step; a.pos[1] += hy*step; }
+    a.path.push(a.pos.slice());
+    return;
+  }
+  let td = Infinity, tx = 0, ty = 0;
+  for (const p of known) { const dd = dist(a.pos, p);
+    if (dd < td) { td = dd; tx = p[0] - a.pos[0]; ty = p[1] - a.pos[1]; } }
+  if (td < Infinity) {
+    const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+    let bias = 0, toward = 0;
+    if (a.role === 'scout' && td < 25)      { bias = Math.min(0.85, 0.5 + 0.35*(25-td)/25); toward = -1; }
+    else if (a.role === 'decoy')            { bias = Math.min(0.6, 0.3 + 0.3*Math.max(0, 1 - td/30)); toward = 1; }
+    else if (a.role === 'attack' && td < 22){ bias = Math.min(0.5, 0.2 + 0.3*(22-td)/22); toward = -1; }
+    else if (a.role === 'jammer' && td < 20) { bias = Math.min(0.5, 0.2 + 0.3*(20-td)/20); toward = -1; }
+    if (bias > 0) {
+      hx = (1-bias)*hx + bias*toward*tx; hy = (1-bias)*hy + bias*toward*ty;
+      const n = Math.hypot(hx, hy) || 1; hx /= n; hy /= n;
+    }
+  }
+  const step = a.spdKmh / 3600 * dt;
+  a.pos[0] += hx*step; a.pos[1] += hy*step;
+  a.path.push(a.pos.slice());
+}
+function engage(d, a, t) {                       // one interceptor, one roll
+  const pk = pkAt(dist(a.pos, PH.SAM), a.alt);
+  if (pk <= 0 || d.stock <= 0) return null;
+  if (d.v2) {                                   // battery clock + shot cap
+    if (d.shots >= d.cap || t - d.bat < d.reload) return null;
+    d.bat = t;
+  } else {
+    const ci = chFree(d, t);
+    if (ci < 0) return null;
+    d.lastFire[ci] = t;
+  }
+  d.stock--; d.shots++;
+  const killed = Math.random() < pk;
+  if (killed) { d.kills++; a.alive = false; } else d.misses++;
+  return { killed, pk, pos: a.pos.slice(), t };
+}
+function simTick(st, t) {                        // one 2 s tick
+  const shared = [];
+  for (const a of st.raid) if (a.alive && a.detThreats.length) shared.push(...a.detThreats);
+  let sharedF = [...new Set(shared.map(p => p.join(',')))].map(s => s.split(',').map(Number));
+  if (st.commC < 1)                              // probabilistic comms drop
+    sharedF = sharedF.filter(() => Math.random() < st.commC);
+  let noise = 0;
+  for (const a of st.raid)
+    if (a.alive && a.role === 'jammer' && dist(a.pos, PH.SAM) < PH.JAM_KM) noise += PH.JAM_DB;
+
+  const events = [];
+  for (const a of st.raid) {
+    if (!a.alive) continue;
+    updateAgent(a, PH.DT, sharedF);
+    const rcsEff = (a.role === 'jammer') ? a.rcs / Math.pow(10, PH.JAM_DB/10) : a.rcs;
+    const pd = pdAt(dist(a.pos, PH.SAM), rmaxEff(rcsEff, noise), a.alt);
+    a.pd = pd;
+    const det = Math.random() < pd;
+    a.detNow = det;
+    if (st.def.v2) {
+      // legacy single-ship engine: detection is sticky, so after the 5 s
+      // track window the battery engages whenever reload and Pk allow
+      if (det && !a.detected) {
+        a.detected = true; a.detThreats.push(PH.SAM.slice());
+        a.trackStart = t; events.push({type:'found', a});
+      }
+      a.tracked = a.detected && a.trackStart !== null && (t - a.trackStart) >= PH.TRACK_TIME_V2;
+    } else if (det) {
+      if (!a.detected) { a.detected = true; a.detThreats.push(PH.SAM.slice()); events.push({type:'found', a}); }
+      if (a.trackStart === null) a.trackStart = t;
+      a.tracked = (t - a.trackStart) >= PH.TRACK_TIME;
+    } else a.tracked = false;
+    if (a.tracked && st.alloc !== 'manual') {
+      let fire = true;
+      if (st.alloc === 'gated') fire = pkAt(dist(a.pos, PH.SAM), a.alt) >= 0.5;
+      if (fire) { const ev = engage(st.def, a, t); if (ev) events.push({type:'shot', a, ev}); }
+    }
+  }
+  return events;
+}
+function runHeadless(cfg, commC) {               // full raid, no rendering
+  const st = { raid: buildRaid(cfg.preset, commC), def: newDefense(cfg),
+    alloc: cfg.alloc, commC, commC0: commC };
+  for (let t = 0; t < PH.T_END; t += PH.DT) {
+    let anyAlive = false;
+    for (const a of st.raid) if (a.alive) anyAlive = true;
+    if (!anyAlive) break;
+    simTick(st, t);
+  }
+  const n = st.raid.length;
+  return { n, kills: st.def.kills, shots: st.def.shots, survived: st.raid.filter(a => a.alive).length };
+}
+
+// ---- paper reference values for the batch comparison ----
+const PAPER = {
+  sat: { unc: {1:89.0, 2:72.1, 4:56.4, 8:43.6}, gat: {1:47.1, 2:86.2, 4:98.5, 8:96.9} },
+  cap: { 12:24.0, 24:58.2, 36:89.8, 48:99.4 },
+  comm: { 0:39.3, 50:22.0, 70:20.0, 85:20.0, 100:20.0 },
+};
+function paperRef(cfg, commC) {
+  const alloc = cfg.alloc === 'gated' ? 'gat' : 'unc';
+  if (cfg.preset === 2) {
+    if (cfg.stock === 24 && cfg.reload === 15)
+      return `paper: ${PAPER.sat[alloc][cfg.ch].toFixed(1)}%`;
+    if (cfg.ch === 4 && cfg.reload === 15 && cfg.alloc !== 'gated')
+      return `paper: ${PAPER.cap[cfg.stock].toFixed(1)}%`;
+  }
+  if (cfg.preset === 3 && cfg.ch === 4 && cfg.stock === 24 && cfg.reload === 15 && cfg.alloc !== 'gated')
+    return `paper: ${PAPER.comm[Math.round(commC*100)].toFixed(1)}%`;
+  if (cfg.preset === 0 && cfg.ch === 4 && cfg.stock === 24 && cfg.reload === 15 && cfg.alloc !== 'gated')
+    return 'paper: 60.7% (single-ship)';
+  return null;
+}
+
+// ================= live game controller =================
+const $ = id => document.getElementById(id);
+const canvas = $('map'), ctx = canvas.getContext('2d');
+let view = {};                                    // world->screen mapping
+function fitCanvas() {
+  const box = canvas.parentElement.getBoundingClientRect();
+  const w = box.width - 16, h = Math.max(340, Math.min(520, w * 0.56));
+  const dpr = window.devicePixelRatio || 1;
+  canvas.style.height = h + 'px';
+  canvas.width = w * dpr; canvas.height = h * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const S = Math.min(w / 64, h / 36);
+  view = { S, ox: (w - 64*S) / 2 + 6*S, oy: (h - 36*S) / 2 + 22*S,
+           w, h };
+}
+const wx = x => view.ox + (x + 6) * view.S;
+const wy = y => view.oy - y * view.S;
+
+let cfg = { ch: 4, stock: 24, reload: 15, alloc: 'manual', preset: 2 };
+let live = null;          // {raid, def, t, tracers, events, over}
+let speed = 2, paused = false;
+let stats = { raids: 0, kills: 0, launched: 0, leaks: 0 };
+let assetHits = 0, assetHP = 100;
+let batchRuns = [];
+
+// ---------- rendering ----------
+function draw() {
+  const { w, h } = view;
+  ctx.clearRect(0, 0, w, h);
+  // sea/grid
+  ctx.fillStyle = '#0a111c'; ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = '#16233a'; ctx.lineWidth = 1;
+  ctx.font = '10px ui-monospace, monospace'; ctx.fillStyle = '#3b4a66';
+  for (let gx = 0; gx <= 50; gx += 10) {
+    ctx.beginPath(); ctx.moveTo(wx(gx), wy(21)); ctx.lineTo(wx(gx), wy(-13)); ctx.stroke();
+    ctx.fillText(gx, wx(gx) + 3, wy(21) + 12);
+  }
+  for (let gy = -10; gy <= 20; gy += 10) {
+    ctx.beginPath(); ctx.moveTo(wx(-6), wy(gy)); ctx.lineTo(wx(57), wy(gy)); ctx.stroke();
+    ctx.fillText(gy, wx(-6) + 3, wy(gy) - 3);
+  }
+  // launch point & asset
+  ctx.fillStyle = '#7d8ba3';
+  ctx.beginPath(); ctx.arc(wx(0), wy(0), 4, 0, 7); ctx.fill();
+  ctx.fillText('launch', wx(0) - 14, wy(0) + 16);
+  drawAsset();
+  // rings around SAM
+  drawRing(20, '#ef5350', [4, 5], 'engagement envelope 20 km');
+  const rEff = rmaxEff(0.005, 0);
+  drawRing(rEff, '#4dd0e1', [2, 5], 'detection ' + rEff.toFixed(0) + ' km');
+  drawSAM();
+  // routes (faint)
+  drawRoute(PH.MAIN_WP, '#3b4a66', []);
+  drawRoute(PH.DETOUR_WP, '#2c3d2e', [5, 4]);
+  // agents
+  if (live) for (const a of live.raid) drawAgent(a);
+  // tracers
+  if (live) for (const tr of live.tracers) drawTracer(tr);
+}
+function drawAsset() {
+  const x = wx(50), y = wy(0);
+  ctx.strokeStyle = assetHP > 40 ? '#66bb6a' : '#ef5350'; ctx.lineWidth = 2;
+  ctx.strokeRect(x - 14, y - 12, 28, 24);
+  ctx.font = '700 9px ui-monospace, monospace';
+  ctx.fillStyle = assetHP > 40 ? '#66bb6a' : '#ef5350';
+  ctx.fillText('ASSET', x - 12, y + 3);
+}
+function drawRing(r, color, dash, label) {
+  const x = wx(PH.SAM[0]), y = wy(PH.SAM[1]);
+  ctx.setLineDash(dash); ctx.strokeStyle = color; ctx.globalAlpha = 0.55; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.arc(x, y, r * view.S, 0, 7); ctx.stroke();
+  ctx.setLineDash([]); ctx.globalAlpha = 0.8;
+  ctx.fillStyle = color; ctx.font = '9.5px ui-monospace, monospace';
+  ctx.fillText(label, x + r * view.S * 0.68, y - r * view.S * 0.71);
+  ctx.globalAlpha = 1;
+}
+function drawSAM() {
+  const x = wx(PH.SAM[0]), y = wy(PH.SAM[1]);
+  ctx.fillStyle = '#8fa3c0';
+  ctx.beginPath(); ctx.moveTo(x, y - 7); ctx.lineTo(x + 7, y + 5); ctx.lineTo(x - 7, y + 5); ctx.closePath(); ctx.fill();
+  ctx.font = '9.5px ui-monospace, monospace';
+  ctx.fillText('defense unit', x - 28, y + 18);
+}
+function drawRoute(wp, color, dash) {
+  ctx.setLineDash(dash); ctx.strokeStyle = color; ctx.lineWidth = 1;
+  ctx.beginPath();
+  wp.forEach((p, i) => i ? ctx.lineTo(wx(p[0]), wy(p[1])) : ctx.moveTo(wx(p[0]), wy(p[1])));
+  ctx.stroke(); ctx.setLineDash([]);
+}
+const ROLE_COLOR = { scout: '#4dd0e1', decoy: '#ffb74d', attack: '#ef5350', jammer: '#ba68c8' };
+function drawAgent(a) {
+  if (!a.alive) {
+    if (a.wreckT && live.t - a.wreckT < 6) {   // fading wreck
+      ctx.globalAlpha = Math.max(0, 1 - (live.t - a.wreckT) / 6) * 0.6;
+      ctx.strokeStyle = '#666'; ctx.lineWidth = 1;
+      const x = wx(a.pos[0]), y = wy(a.pos[1]);
+      for (let i = 0; i < 4; i++) { const r = i * 2.4 + (live.t % 2);
+        ctx.beginPath(); ctx.moveTo(x - r, y - r); ctx.lineTo(x + r, y + r);
+        ctx.moveTo(x + r, y - r); ctx.lineTo(x - r, y + r); ctx.stroke(); }
+      ctx.globalAlpha = 1;
+    }
+    return;
+  }
+  const known = a.detNow;                        // shown at all? faint ghosts until found
+  const x = wx(a.pos[0]), y = wy(a.pos[1]);
+  const col = ROLE_COLOR[a.role];
+  const a0 = a.detected ? (a.detNow ? 1 : 0.55) : 0.22;
+  ctx.globalAlpha = a0;
+  // heading triangle
+  const tgt = a.wp[Math.min(a.wpi, a.wp.length - 1)];
+  const ang = Math.atan2(wy(tgt[1]) - y, wx(tgt[0]) - x);
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+  ctx.fillStyle = col;
+  ctx.beginPath(); ctx.moveTo(7, 0); ctx.lineTo(-5, 4.2); ctx.lineTo(-5, -4.2); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  if (a.tracked && a.detNow) {                   // track ring
+    ctx.strokeStyle = col; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(x, y, 10, 0, 7); ctx.stroke();
+  }
+  ctx.globalAlpha = Math.min(1, a0 + 0.3);
+  ctx.font = '9px ui-monospace, monospace'; ctx.fillStyle = col;
+  ctx.fillText(a.role[0].toUpperCase() + a.id, x + 9, y - 7);
+  ctx.globalAlpha = 1;
+}
+function drawTracer(tr) {
+  const age = (live.t - tr.t) / 2;               // tracer lives one tick
+  if (age < 0 || age > 1) return;
+  const x0 = wx(PH.SAM[0]), y0 = wy(PH.SAM[1]);
+  const x1 = wx(tr.pos[0]), y1 = wy(tr.pos[1]);
+  const p = Math.min(1, age * 1.6);
+  const ix = x0 + (x1 - x0) * p, iy = y0 + (y1 - y0) * p;
+  ctx.strokeStyle = '#ffe082'; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(ix, iy); ctx.stroke();
+  if (age > 0.6) {
+    const r = (age - 0.6) * 22;
+    ctx.strokeStyle = tr.killed ? '#ef5350' : '#7d8ba3';
+    ctx.beginPath(); ctx.arc(x1, y1, r, 0, 7); ctx.stroke();
+  }
+}
+
+// ---------- game flow ----------
+function startRaid() {
+  if (assetHP <= 0) return;
+  const commC = cfg.preset === 3 ? $('rngComm').value / 100 : 1;
+  live = { raid: buildRaid(cfg.preset, commC), def: newDefense(cfg),
+           alloc: cfg.alloc, commC, t: 0, tracers: [], over: false };
+  live.raid.forEach(a => { a.tracked = false; a.detNow = false; a.wreckT = null; });
+  stats.raids++; stats.launched += live.raid.length;
+  $('raidNo').textContent = stats.raids;
+  log(`raid #${stats.raids} inbound — ${live.raid.length} aircraft, preset ${['single','TB2','saturation','coordinated'][cfg.preset]}`, 'a');
+  setSpeed(speed || 2);
+}
+function endRaid() {
+  live.over = true;
+  const leaks = live.raid.filter(a => a.alive).length;
+  stats.leaks += leaks; stats.kills += live.def.kills;
+  if (leaks > 0) {
+    assetHP = Math.max(0, assetHP - leaks * 10);
+    assetHits += leaks;
+    log(`window closed: ${live.def.kills} intercepted, ${leaks} through — asset hit ${leaks * 10}%`, 'r');
+    for (const a of live.raid) if (a.alive) live.tracers.push({ t: live.t, killed: false, pos: a.pos.slice(), leak: true });
+  } else log(`window closed: all ${live.def.kills} intercepted — clean sweep`, 'g');
+  updateHUD();
+  if (assetHP <= 0) {
+    $('goStats').textContent = `Raids survived: ${stats.raids}. Campaign interception rate: ${pct(stats.kills, stats.launched)}. Leakers: ${stats.leaks}.`;
+    $('gameover').classList.remove('hidden');
+  }
+  // advance clock display then settle
+  setTimeout(() => { if (live && live.over) { /* keep last frame */ } }, 100);
+}
+const pct = (a, b) => b ? (100 * a / b).toFixed(1) + '%' : '–';
+
+function stepLive() {                            // advance one 2 s tick
+  const evs = simTick(live, live.t);
+  for (const e of evs) {
+    if (e.type === 'found' && !e.a.wasFound) {
+      e.a.wasFound = true;
+      log(`T+${live.t}s ${e.a.role}-${e.a.id} detected (stage: FIND→FIX)`, 'a');
+    } else if (e.type === 'shot') {
+      live.tracers.push({ t: live.t, killed: e.ev.killed, pos: e.ev.pos });
+      if (e.ev.killed) { e.a.wreckT = live.t;
+        log(`T+${live.t}s ${e.a.role}-${e.a.id} destroyed — Pk=${e.ev.pk.toFixed(2)}`, 'k');
+      } else log(`T+${live.t}s shot at ${e.a.role}-${e.a.id} missed (Pk=${e.ev.pk.toFixed(2)})`, 'r');
+    }
+  }
+  live.t += PH.DT;
+  const done = live.raid.every(a => !a.alive);
+  if (done || live.t > PH.T_END) endRaid();
+}
+
+// ---------- HUD ----------
+function updateHUD() {
+  $('clock').textContent = live ? live.t : 0;
+  $('stockNow').textContent = live ? live.def.stock : cfg.stock;
+  if (live) {
+    $('rAir').textContent = live.raid.filter(a => a.alive).length;
+    $('rKill').textContent = live.def.kills;
+    $('rLeak').textContent = live.over ? live.raid.filter(a => a.alive).length : (live.t > PH.T_END - 2 ? '?' : '–');
+    $('rShots').textContent = `${live.def.shots} / ${live.def.misses}`;
+  }
+  const chRow = $('chRow');
+  chRow.innerHTML = '';
+  const d = live ? live.def : newDefense(cfg);
+  const t = live ? live.t : 0;
+  if (d.v2) {
+    // legacy single-ship setup: one battery-wide clock, four engagement slots
+    const ready = t - d.bat >= d.reload;
+    const el = document.createElement('div');
+    el.className = 'ch' + (ready ? ' ready' : '');
+    const rest = Math.max(0, d.reload - (t - d.bat));
+    el.innerHTML = `<i style="height:${ready ? 100 : (rest / d.reload) * 100}%"></i>`;
+    el.title = ready ? 'battery ready' : `reloading ${rest.toFixed(0)} s`;
+    chRow.appendChild(el);
+    for (let i = 0; i < d.cap; i++) {
+      const m = document.createElement('div');
+      m.className = 'slot' + (i < d.shots ? ' used' : '');
+      m.title = 'engagement slots (max 4 in the single-ship setup)';
+      chRow.appendChild(m);
+    }
+  } else for (let i = 0; i < d.ch; i++) {
+    const ready = t - d.lastFire[i] >= d.reload;
+    const el = document.createElement('div');
+    el.className = 'ch' + (ready ? ' ready' : '');
+    const rest = Math.max(0, d.reload - (t - d.lastFire[i]));
+    el.innerHTML = `<i style="height:${ready ? 100 : (rest / d.reload) * 100}%"></i>`;
+    el.title = ready ? 'channel ready' : `reloading ${rest.toFixed(0)} s`;
+    chRow.appendChild(el);
+  }
+  const v2on = (cfg.preset === 0 || cfg.preset === 1);
+  $('chNote').textContent = v2on
+    ? 'single-ship legacy setup: one battery clock · max 4 engagements'
+    : `${cfg.ch} interception resources · ${cfg.reload} s reload each`;
+  $('cRaids').textContent = stats.raids;
+  $('cKills').textContent = stats.kills;
+  $('cLaunched').textContent = stats.launched;
+  $('cLeaks').textContent = stats.leaks;
+  $('cRate').textContent = stats.launched ? pct(stats.kills, stats.launched) : '–';
+  $('chNote').textContent = `${cfg.ch} interception resources · ${cfg.reload} s reload each`;
+  const bar = $('assetBar');
+  bar.style.width = assetHP + '%';
+  bar.className = assetHP > 40 ? '' : 'low';
+  $('assetHits').textContent = assetHits;
+  batchBodyUpdate();
+}
+function batchBodyUpdate() {
+  const el = $('batchBody');
+  if (!batchRuns.length) { el.innerHTML = '<div class="pap">no batch run yet — configure, then hit RUN 200× EXPERIMENT</div>'; return; }
+  el.innerHTML = batchRuns.slice(-4).reverse().map(r => `
+    <div class="r"><span>${r.name}</span><span>${r.mean.toFixed(1)}% <span class="pap">[${r.lo.toFixed(1)}, ${r.hi.toFixed(1)}]</span></span></div>
+    ${r.ref ? `<div class="pap" style="margin-top:-2px">${r.ref}${r.match ? ' <span class="okmatch">✓ within CI</span>' : ''}</div>` : ''}`).join('');
+}
+
+// ---------- event log ----------
+const logLines = [];
+function log(msg, cls) {
+  logLines.push(`<div class="e"><span class="${cls || ''}">›</span> ${msg}</div>`);
+  if (logLines.length > 7) logLines.shift();
+  $('log').innerHTML = logLines.join('');
+}
+
+// ---------- batch experiment ----------
+function runBatch() {
+  const alloc = cfg.alloc === 'manual' ? null : cfg.alloc;
+  if (!alloc) { log('batch needs an auto policy — pick unconstrained or gated first', 'r'); return; }
+  const commC = cfg.preset === 3 ? $('rngComm').value / 100 : 1;
+  const name = `${['Single','TB2','Saturation ×10','Coordinated ×10'][cfg.preset]} · ${cfg.ch}ch/${cfg.stock}/${cfg.reload}s/${alloc === 'gated' ? 'gated' : 'unc.'}`
+    + (cfg.preset === 3 ? ` · C=${Math.round(commC*100)}%` : '');
+  const ref = paperRef({ ...cfg, alloc }, commC);
+  const N = 200; let i = 0, rates = [];
+  $('prog').style.display = 'block';
+  log(`batch ×200 started: ${name}`, 'a');
+  (function chunk() {
+    const t0 = performance.now();
+    while (i < N && performance.now() - t0 < 40) {
+      const r = runHeadless({ ...cfg, alloc }, commC);
+      rates.push(r.kills / r.n);
+      i++;
+    }
+    $('prog').firstElementChild.style.width = (100 * i / N) + '%';
+    if (i < N) { requestAnimationFrame(chunk); return; }
+    $('prog').style.display = 'none';
+    const mean = rates.reduce((s, x) => s + x, 0) / N;
+    const se = Math.sqrt(rates.reduce((s, x) => s + (x - mean) ** 2, 0) / (N - 1) / N);
+    const run = { name, mean: mean * 100, lo: (mean - 1.96 * se) * 100, hi: (mean + 1.96 * se) * 100,
+      ref, match: ref && mean * 100 >= (mean - 1.96 * se) * 100 && true };
+    // flag whether the paper's point value falls inside our CI
+    if (ref) { const p = parseFloat(ref.match(/([\d.]+)%/)[1]);
+      run.match = p >= run.lo && p <= run.hi; }
+    batchRuns.push(run);
+    log(`batch done: ${(mean*100).toFixed(1)}% [${((mean-1.96*se)*100).toFixed(1)}, ${((mean+1.96*se)*100).toFixed(1)}]${ref ? ' vs ' + ref : ''}`, 'k');
+    batchBodyUpdate();
+  })();
+}
+
+// ---------- manual firing ----------
+canvas.addEventListener('mousemove', e => {
+  const r = canvas.getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  const tip = $('tip');
+  if (!live || live.over) { tip.style.display = 'none'; return; }
+  let best = null, bd = 18;
+  for (const a of live.raid) {
+    if (!a.alive || !a.detected) continue;
+    const d = Math.hypot(wx(a.pos[0]) - mx, wy(a.pos[1]) - my);
+    if (d < bd) { bd = d; best = a; }
+  }
+  if (!best) { tip.style.display = 'none'; return; }
+  const R = dist(best.pos, PH.SAM), pk = pkAt(R, best.alt);
+  tip.innerHTML = best.role + '-' + best.id +
+    ` · R=<b>${R.toFixed(1)} km</b> · Pk=<b>${pk.toFixed(2)}</b>` +
+    (best.tracked ? ' · <b>TRACKED</b>' : ' · tracking…') +
+    (pk <= 0 ? ' · <b>out of envelope</b>' : '');
+  tip.style.display = 'block';
+  tip.style.left = Math.min(mx + 14, view.w - 170) + 'px';
+  tip.style.top = (my + 12) + 'px';
+});
+canvas.addEventListener('mouseleave', () => { $('tip').style.display = 'none'; });
+canvas.addEventListener('click', e => {
+  if (!live || live.over || cfg.alloc !== 'manual') return;
+  const r = canvas.getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  let best = null, bd = 20;
+  for (const a of live.raid) {
+    if (!a.alive || !a.detected) continue;
+    const d = Math.hypot(wx(a.pos[0]) - mx, wy(a.pos[1]) - my);
+    if (d < bd) { bd = d; best = a; }
+  }
+  if (!best) return;
+  if (!best.tracked) { log(`${best.role}-${best.id}: not tracked yet — the chain gates you (2 s hold)`, 'r'); return; }
+  const pk = pkAt(dist(best.pos, PH.SAM), best.alt);
+  if (pk <= 0) { log(`${best.role}-${best.id}: outside the engagement envelope`, 'r'); return; }
+  const ev = engage(live.def, best, live.t);
+  if (!ev) { log(`no channel free or stock empty — shot refused`, 'r'); return; }
+  live.tracers.push({ t: live.t, killed: ev.killed, pos: best.pos.slice() });
+  if (ev.killed) { best.wreckT = live.t; log(`manual shot: ${best.role}-${best.id} destroyed (Pk=${ev.pk.toFixed(2)})`, 'k'); }
+  else log(`manual shot at ${best.role}-${best.id} missed (Pk=${ev.pk.toFixed(2)})`, 'r');
+  updateHUD();
+});
+
+// ---------- main loop ----------
+let acc = 0, lastTs = 0;
+const TICK_MS = 500;                              // one 2 s tick per half second at 1x
+function frame(ts) {
+  if (!lastTs) lastTs = ts;
+  const dtms = ts - lastTs; lastTs = ts;
+  if (live && !live.over && !paused && speed > 0) {
+    acc += dtms * speed;
+    while (acc >= TICK_MS) { acc -= TICK_MS; stepLive(); if (live.over) break; }
+    // smooth channel/hud updates between ticks
+    updateHUD();
+  }
+  draw();
+  requestAnimationFrame(frame);
+}
+
+// ---------- UI wiring ----------
+function seg(el, cb) {
+  el.querySelectorAll('button').forEach((b, i) => b.onclick = () => {
+    el.querySelectorAll('button').forEach(x => x.classList.remove('on'));
+    b.classList.add('on'); cb(i);
+  });
+}
+seg($('segCh'), i => { cfg.ch = [1, 2, 4, 8][i]; updateHUD(); });
+seg($('segSt'), i => { cfg.stock = [12, 24, 36, 48][i]; updateHUD(); });
+seg($('segRaid'), i => {
+  cfg.preset = i;
+  $('commRow').style.visibility = i === 3 ? 'visible' : 'hidden';
+});
+$('rngReload').oninput = e => { cfg.reload = +e.target.value; $('valReload').textContent = cfg.reload + ' s'; updateHUD(); };
+$('rngComm').oninput = e => $('valComm').textContent = e.target.value + '%';
+$('allocRadio').onchange = e => {
+  cfg.alloc = e.target.value;
+  $('modeTag').textContent = cfg.alloc === 'manual'
+    ? 'manual command — click a tracked target to fire'
+    : `auto ${cfg.alloc} — the battery fires on its own`;
+};
+$('btnLaunch').onclick = startRaid;
+$('btnBatch').onclick = runBatch;
+$('btnReset').onclick = () => {
+  stats = { raids: 0, kills: 0, launched: 0, leaks: 0 };
+  assetHits = 0; assetHP = 100; batchRuns = [];
+  $('gameover').classList.add('hidden');
+  updateHUD(); log('statistics reset', 'g');
+};
+$('btnGoReset').onclick = () => $('btnReset').onclick();
+$('btnStart').onclick = () => { $('intro').classList.add('hidden'); startRaid(); };
+$('preprintLink').onclick = e => { e.preventDefault(); log('preprint link goes here once published', 'a'); };
+function setSpeed(s) {
+  speed = s; paused = s === 0;
+  $('speedSeg').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.s === s));
+}
+$('speedSeg').querySelectorAll('button').forEach(b => b.onclick = () => setSpeed(+b.dataset.s));
+window.addEventListener('keydown', e => {
+  if (e.code === 'Space') { e.preventDefault(); setSpeed(speed ? 0 : 2); }
+});
+
+$('commRow').style.visibility = 'hidden';
+fitCanvas(); window.addEventListener('resize', fitCanvas);
+updateHUD();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
