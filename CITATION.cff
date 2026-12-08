@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use this game in teaching or research, cite the companion preprint."
+title: "interception-chain-game: a playable F2T2EA series-reliability point-defense model"
+authors:
+  - family-names: Yang
+    given-names: Yang
+    email: yybelinda@gmail.com
+repository-code: "https://github.com/yybelinda/interception-chain-game"
+abstract: >-
+  Single-file browser game and research model: point defense against UAV swarm
+  raids, six-stage F2T2EA series-reliability chain, Monte-Carlo batch runs
+  reproducing the companion preprint's tables.
+license: MIT
+type: software
+identifiers:
+  - description: "Companion preprint (concept DOI)"
+    type: doi
+    value: "10.5281/zenodo.24961365"
