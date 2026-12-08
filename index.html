@@ -112,7 +112,7 @@
 <header>
   <h1>INTERCEPTION <b>CHAIN</b></h1>
   <div class="sub">UAV swarm raid vs. point defense — a playable research model</div>
-  <div class="right">every number computed live from the published stage models · <a href="#" id="preprintLink">preprint</a></div>
+  <div class="right">every number computed live from the published stage models · <a href="https://doi.org/10.5281/zenodo.24961365" id="preprintLink" target="_blank" rel="noopener">preprint</a></div>
 </header>
 
 <div class="wrap">
@@ -864,7 +864,7 @@ $('btnReset').onclick = () => {
 };
 $('btnGoReset').onclick = () => $('btnReset').onclick();
 $('btnStart').onclick = () => { $('intro').classList.add('hidden'); startRaid(); };
-$('preprintLink').onclick = e => { e.preventDefault(); log('preprint link goes here once published', 'a'); };
+$('preprintLink').onclick = null;
 function setSpeed(s) {
   speed = s; paused = s === 0;
   $('speedSeg').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.s === s));

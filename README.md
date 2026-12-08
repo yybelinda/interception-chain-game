@@ -80,7 +80,8 @@ screenshot.png      the image above
 
 If you use this in teaching or research, cite the companion preprint:
 *An F2T2EA Series-Reliability Framework for Evaluating Point-Defense Interception
-Effectiveness against UAV Swarms* (link to be added on publication).
+Effectiveness against UAV Swarms*, DOI [10.5281/zenodo.24961365](https://doi.org/10.5281/zenodo.24961365)
+([Zenodo record](https://zenodo.org/records/24961366)).
 
 ## License
 
